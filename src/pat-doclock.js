@@ -1,4 +1,4 @@
-import Base from "@patternslib/patternslib/src/core/base";
+import { BasePattern } from "@patternslib/patternslib/src/core/basepattern";
 import logging from "@patternslib/patternslib/src/core/logging";
 import Parser from "@patternslib/patternslib/src/core/parser";
 import registry from "@patternslib/patternslib/src/core/registry";
@@ -8,44 +8,55 @@ const logger = logging.getLogger("pat.doclock");
 export const parser = new Parser("doclock");
 parser.add_argument("url", "");
 
-export default Base.extend({
-    name: "doclock",
-    trigger: ".pat-doclock",
-    _changed: false,
+class Pattern extends BasePattern {
+    static name = "doclock";
+    static trigger = ".pat-doclock";
+    static parser = parser;
+
+    _changed = false;
 
     // fields on which to check for changes
-    changing_fields: "input,select,textarea,fileupload,[contenteditable=true]",
+    changing_fields = "input,select,textarea,fileupload,[contenteditable=true]";
 
     init() {
-        if (!this.el.tagName === "FORM") {
+        if (this.el.tagName !== "FORM") {
             return;
         }
 
-        this.options = parser.parse(this.el, this.options);
-
-        // unlock when changing page
-        window.addEventListener("beforeunload", this.unlock.bind(this), {
+        // Unlock when changing page.
+        this.add_event_listener(window, "beforeunload", "unlock", () => this.unlock(), {
             capture: true,
         });
 
-        // unlock when the form gets removed from the DOM
-        const remove_observer = new MutationObserver((record) => {
-            if (record.type === "childList") {
-                for (const el of record.removedNodes) {
-                    if (el === this.el) {
-                        logger.debug("form removed");
-                        this.unlock();
-                    }
-                }
-            }
-        });
-        remove_observer.observe(this.el.parentNode, { childList: true });
-
-        // lock when elements are changed
+        // Lock when elements are changed.
         for (const field of this.el.querySelectorAll(this.changing_fields)) {
-            field.addEventListener("input", this.lock.bind(this));
+            this.add_event_listener(field, "input", "lock", () => this.lock());
         }
-    },
+
+        // Unlock when a surrounding dialog is closed.
+        // A closed dialog stays in the DOM, so this isn't handled by destroy.
+        const dialog = this.el.closest("dialog");
+        if (dialog) {
+            this.add_event_listener(dialog, "close", "unlock-on-close", () =>
+                this.unlock(),
+            );
+        }
+
+        // Unlocking when the form is removed from the DOM is done in
+        // ``destroy``, which is called automatically by Patternslib when the
+        // element is disconnected from the document - also when an ancestor
+        // like a modal is removed.
+    }
+
+    destroy() {
+        if (this.destroyed) {
+            return;
+        }
+        logger.debug("destroying");
+        this.unlock();
+        // Removes all instance scoped event listeners.
+        super.destroy();
+    }
 
     inject_response(data) {
         const data_el = document.createElement("div");
@@ -63,7 +74,7 @@ export default Base.extend({
         const content = data_el.querySelector("#content-core");
         if (content) {
             for (const el of document.querySelectorAll(
-                ".quick-functions #saving-badge, .quick-functions #save-button"
+                ".quick-functions #saving-badge, .quick-functions #save-button",
             )) {
                 logger.debug("replacing quick functions");
                 el.outerHTML = content.innerHTML;
@@ -72,7 +83,7 @@ export default Base.extend({
         }
 
         logger.debug("initialization done");
-    },
+    }
 
     async lock() {
         logger.debug("entering lock");
@@ -89,7 +100,7 @@ export default Base.extend({
         const data = await response.text();
         this.inject_response(data);
         logger.debug("locked");
-    },
+    }
 
     async unlock() {
         logger.debug("entering unlock");
@@ -101,10 +112,19 @@ export default Base.extend({
             return;
         }
         logger.debug("unlocking");
-        const response = await fetch(`${this.options.url}?unlock=true`);
+        // Mark as unlocked before the request. Prevents duplicate unlock
+        // requests, e.g. on ``beforeunload`` followed by ``destroy``.
+        this._changed = false;
+        // ``keepalive`` lets the request outlive the page on ``beforeunload``.
+        const response = await fetch(`${this.options.url}?unlock=true`, {
+            keepalive: true,
+        });
         const data = await response.text();
         this.inject_response(data);
-        this._changed = false;
         logger.debug("unlocked");
-    },
-});
+    }
+}
+
+registry.register(Pattern);
+export default Pattern;
+export { Pattern };
