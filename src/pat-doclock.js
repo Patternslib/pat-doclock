@@ -1,5 +1,4 @@
 import { BasePattern } from "@patternslib/patternslib/src/core/basepattern";
-import events from "@patternslib/patternslib/src/core/events";
 import logging from "@patternslib/patternslib/src/core/logging";
 import Parser from "@patternslib/patternslib/src/core/parser";
 import registry from "@patternslib/patternslib/src/core/registry";
@@ -15,7 +14,6 @@ class Pattern extends BasePattern {
     static parser = parser;
 
     _changed = false;
-    remove_observer = null;
 
     // fields on which to check for changes
     changing_fields = "input,select,textarea,fileupload,[contenteditable=true]";
@@ -25,50 +23,38 @@ class Pattern extends BasePattern {
             return;
         }
 
-        // unlock when changing page
-        events.add_event_listener(
-            window,
-            "beforeunload",
-            `pat-doclock--unlock--${this.uuid}`,
-            this.unlock.bind(this),
-            { capture: true },
-        );
-
-        // unlock when the form gets removed from the DOM
-        this.remove_observer = new MutationObserver((records) => {
-            for (const record of records) {
-                if (record.type !== "childList") {
-                    continue;
-                }
-                for (const el of record.removedNodes) {
-                    if (el === this.el) {
-                        logger.debug("form removed");
-                        this.unlock();
-                        this.destroy();
-                        return;
-                    }
-                }
-            }
+        // Unlock when changing page.
+        this.add_event_listener(window, "beforeunload", "unlock", () => this.unlock(), {
+            capture: true,
         });
-        this.remove_observer.observe(this.el.parentNode, { childList: true });
 
-        // lock when elements are changed
+        // Lock when elements are changed.
         for (const field of this.el.querySelectorAll(this.changing_fields)) {
-            events.add_event_listener(
-                field,
-                "input",
-                `pat-doclock--lock--${this.uuid}`,
-                this.lock.bind(this),
+            this.add_event_listener(field, "input", "lock", () => this.lock());
+        }
+
+        // Unlock when a surrounding dialog is closed.
+        // A closed dialog stays in the DOM, so this isn't handled by destroy.
+        const dialog = this.el.closest("dialog");
+        if (dialog) {
+            this.add_event_listener(dialog, "close", "unlock-on-close", () =>
+                this.unlock(),
             );
         }
+
+        // Unlocking when the form is removed from the DOM is done in
+        // ``destroy``, which is called automatically by Patternslib when the
+        // element is disconnected from the document - also when an ancestor
+        // like a modal is removed.
     }
 
     destroy() {
-        this.remove_observer?.disconnect();
-        events.remove_event_listener(window, `pat-doclock--unlock--${this.uuid}`);
-        for (const field of this.el.querySelectorAll(this.changing_fields)) {
-            events.remove_event_listener(field, `pat-doclock--lock--${this.uuid}`);
+        if (this.destroyed) {
+            return;
         }
+        logger.debug("destroying");
+        this.unlock();
+        // Removes all instance scoped event listeners.
         super.destroy();
     }
 
@@ -126,10 +112,15 @@ class Pattern extends BasePattern {
             return;
         }
         logger.debug("unlocking");
-        const response = await fetch(`${this.options.url}?unlock=true`);
+        // Mark as unlocked before the request. Prevents duplicate unlock
+        // requests, e.g. on ``beforeunload`` followed by ``destroy``.
+        this._changed = false;
+        // ``keepalive`` lets the request outlive the page on ``beforeunload``.
+        const response = await fetch(`${this.options.url}?unlock=true`, {
+            keepalive: true,
+        });
         const data = await response.text();
         this.inject_response(data);
-        this._changed = false;
         logger.debug("unlocked");
     }
 }
