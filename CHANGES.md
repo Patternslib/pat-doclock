@@ -1,5 +1,78 @@
 # Changelog
 
+## [4.0.0](https://github.com/patternslib/pat-doclock/compare/3.0.1...4.0.0) (2026-11-30)
+
+### Breaking Changes
+
+- **pat-doclock:** Migrate to a class based pattern. ([1f01edd](https://github.com/patternslib/pat-doclock/commit/1f01edd7078a9805f0c81fccd97c5596fee64715))
+
+    pat-doclock is now based on BasePattern:
+
+    - The beforeunload listener on window and the input listeners on the form
+      fields are registered per pattern instance and removed on destroy. Before,
+      the beforeunload listener was never removed.
+
+    - The MutationObserver is disconnected on destroy.
+
+    - Add tests.
+
+    Fixes:
+
+    - Unlock when the form is removed from the DOM. The MutationObserver
+      callback treated the list of mutation records as a single record and never
+      unlocked. Now the document is unlocked and the pattern is destroyed when
+      the form is removed.
+
+    - The check for the pattern being used on a form element was
+      `!this.el.tagName === "FORM"`, which was always false. Now the pattern is
+      only initialized on <form> elements, as documented.
+
+    Breaking change for JavaScript users: the default export is now the pattern
+    class. The jQuery plugin and the static `init($el)` method are gone.
+
+    Ref: Patternslib ADR 0009
+
+    Assisted-by: Claude Opus 5.5
+
+- **pat-doclock:** Unlock on destroy and when a surrounding dialog closes. ([765b8ed](https://github.com/patternslib/pat-doclock/commit/765b8ed9dae04e57e9255cb102bdff3abc0f3ee8))
+
+    Before, the document was only unlocked when the form was removed directly
+    from its parent element. When an ancestor was removed, e.g. a modal, or
+    when a surrounding <dialog> was closed and stayed in the DOM, the document
+    stayed locked until the user left the page or the lock timed out.
+
+    - Unlock in destroy(). Patternslib destroys patterns automatically when
+      their element is disconnected from the document, also when an ancestor is
+      removed. The own MutationObserver is gone.
+
+    - Unlock when a surrounding <dialog> fires the close event. Editing again
+      after re-opening the dialog locks again.
+
+    - Use the instance scoped add_event_listener, which removes the listeners
+      on destroy.
+
+    - Send the unlock request with keepalive, so that it is not cancelled when
+      leaving the page.
+
+    - Reset the locked state before the unlock request to avoid duplicate
+      unlock requests, e.g. on beforeunload followed by destroy.
+
+    Breaking change for JavaScript users: pat-doclock now requires Patternslib
+    9.12.0-alpha.1 or later for the instance scoped event listeners and the
+    automatic destroy on DOM removal.
+
+    Ref: Patternslib ADR 0001
+    Ref: Patternslib ADR 0004
+
+    Assisted-by: Claude Opus 5.5
+
+### Maintenance
+
+- @patternslib/dev upgrade - ignore stats.json and stats.html. ([01a4df7](https://github.com/patternslib/pat-doclock/commit/01a4df743ed43cbf81e06ab10e303539fba74812))
+- @patternslib/dev upgrade - remove build:stats script in favor of make stats.json. ([9c1f83d](https://github.com/patternslib/pat-doclock/commit/9c1f83d751853f50d8d5e1a3a07a3ddfe26f7b75))
+- Update dependencies. ([f415b56](https://github.com/patternslib/pat-doclock/commit/f415b565ff67c33241ad9080476daf3cc236fab9))
+- Update pnpm. ([0927824](https://github.com/patternslib/pat-doclock/commit/0927824ddfde60d0e7cdad0cf68489bd460c4ec9))
+
 ## [3.0.1](https://github.com/patternslib/pat-doclock/compare/3.0.0...3.0.1) (2026-11-05)
 
 ### Maintenance
